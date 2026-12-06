@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RoomBooking — бронювання аудиторій</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 960px; margin: 24px auto; padding: 0 16px; color: #1f2933; }
+  h1 { margin-bottom: 4px; } .muted { color: #6b7785; }
+  section { border: 1px solid #d9dee5; border-radius: 8px; padding: 16px; margin: 16px 0; }
+  input, select, button { font: inherit; padding: 6px 8px; margin: 4px 4px 4px 0; }
+  button { cursor: pointer; background: #2457c5; color: #fff; border: 0; border-radius: 6px; }
+  button.secondary { background: #e6eaf0; color: #1f2933; }
+  table { width: 100%; border-collapse: collapse; } td, th { padding: 6px; border-bottom: 1px solid #eef1f4; text-align: left; }
+  #msg { min-height: 1.4em; } .error { color: #b42318; } .ok { color: #157f3b; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<h1>RoomBooking</h1>
+<p class="muted">Бронювання навчальних аудиторій університету</p>
+<p id="msg"></p>
+
+<section id="auth">
+  <h2>Вхід / реєстрація</h2>
+  <input id="email" type="email" placeholder="Email">
+  <input id="password" type="password" placeholder="Пароль (від 8 символів)">
+  <input id="lastName" placeholder="Прізвище (для реєстрації)">
+    <input id="firstName" placeholder="Ім'я">
+    <input id="middleName" placeholder="По батькові (необов'язково)">
+  <button id="loginBtn">Увійти</button>
+  <button id="registerBtn" class="secondary">Зареєструватися</button>
+</section>
+
+<section id="session" class="hidden">
+  <span id="who"></span> <button id="logoutBtn" class="secondary">Вийти</button>
+</section>
+
+<section>
+  <h2>Аудиторії</h2>
+  <label>Місткість від <input id="minCap" type="number" min="0" value="0" style="width:80px"></label>
+  <label><input id="projector" type="checkbox"> проєктор</label>
+  <label><input id="computers" type="checkbox"> комп'ютери</label>
+  <button id="filterBtn" class="secondary">Знайти</button>
+  <table><thead><tr><th>Корпус</th><th>№</th><th>Місць</th><th>Обладнання</th><th></th></tr></thead>
+  <tbody id="rooms"></tbody></table>
+</section>
+
+<section id="bookForm" class="hidden">
+  <h2>Бронювання аудиторії <span id="bookRoom"></span></h2>
+  <input id="date" type="date">
+  <button id="availBtn" class="secondary">Вільний час</button>
+  <div id="avail" class="muted"></div>
+  <input id="start" type="time" value="10:00"> — <input id="end" type="time" value="11:30">
+  <input id="purpose" placeholder="Мета (лекція, консультація…)" style="width:260px">
+  <button id="bookBtn">Забронювати</button>
+</section>
+
+<section id="mine" class="hidden">
+  <h2>Мої бронювання</h2>
+  <table><thead><tr><th>Аудиторія</th><th>Початок</th><th>Кінець</th><th>Мета</th><th>Статус</th><th></th></tr></thead>
+  <tbody id="bookings"></tbody></table>
+</section>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let token = localStorage.getItem("token") || "";
+let rooms = [], selectedRoom = null;
+
+function show(text, ok) { $("msg").textContent = text; $("msg").className = ok ? "ok" : "error"; }
+
+async function api(path, options = {}) {
+  const headers = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = "Bearer " + token;
+  const res = await fetch("/api" + path, { ...options, headers });
+  const body = res.status === 204 ? null : await res.json();
+  if (!res.ok) throw new Error(body && body.error ? body.error : "Помилка " + res.status);
+  return body;
+}
+
+async function refreshSession() {
+  if (!token) { $("auth").classList.remove("hidden"); $("session").classList.add("hidden"); $("mine").classList.add("hidden"); return; }
+  try {
+    const me = await api("/auth/me");
+    $("who").textContent = me.full_name + " (" + me.role + ")";
+    $("auth").classList.add("hidden"); $("session").classList.remove("hidden"); $("mine").classList.remove("hidden");
+    loadBookings();
+  } catch { token = ""; localStorage.removeItem("token"); refreshSession(); }
+}
+
+async function loadRooms() {
+  const q = new URLSearchParams({ min_capacity: $("minCap").value || 0 });
+  if ($("projector").checked) q.set("projector", "true");
+  if ($("computers").checked) q.set("computers", "true");
+  rooms = await api("/rooms?" + q);
+  $("rooms").innerHTML = "";
+  for (const r of rooms) {
+    const tr = document.createElement("tr");
+    const eq = [r.has_projector ? "проєктор" : "", r.has_computers ? "комп'ютери" : ""].filter(Boolean).join(", ") || "—";
+    tr.innerHTML = `<td>${esc(r.building)}</td><td>${esc(r.number)}</td><td>${r.capacity}</td><td>${eq}</td><td><button class="secondary">Обрати</button></td>`;
+    tr.querySelector("button").onclick = () => selectRoom(r);
+    $("rooms").appendChild(tr);
+  }
+}
+
+function selectRoom(r) {
+  if (!token) { show("Увійдіть, щоб бронювати", false); return; }
+  selectedRoom = r;
+  $("bookRoom").textContent = r.building + ", ауд. " + r.number;
+  $("bookForm").classList.remove("hidden");
+  if (!$("date").value) $("date").value = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+}
+
+async function loadAvailability() {
+  const slots = await api(`/rooms/${selectedRoom.id}/availability?date=${$("date").value}`);
+  $("avail").textContent = slots.length ? "Вільно: " + slots.map(s => s.start.slice(11) + "–" + s.end.slice(11)).join(", ") : "Вільного часу немає";
+}
+
+async function loadBookings() {
+  const list = await api("/bookings");
+  $("bookings").innerHTML = "";
+  for (const b of list) {
+    const r = rooms.find(x => x.id === b.room_id);
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${r ? esc(r.building + ", " + r.number) : b.room_id}</td><td>${b.start.replace("T", " ")}</td><td>${b.end.slice(11)}</td><td>${esc(b.purpose)}</td><td>${b.status === "active" ? "активне" : "скасоване"}</td><td></td>`;
+    if (b.status === "active") {
+      const btn = document.createElement("button"); btn.className = "secondary"; btn.textContent = "Скасувати";
+      btn.onclick = async () => { try { await api("/bookings/" + b.id, { method: "DELETE" }); show("Бронювання скасовано", true); loadBookings(); } catch (e) { show(e.message, false); } };
+      tr.lastChild.appendChild(btn);
+    }
+    $("bookings").appendChild(tr);
+  }
+}
+
+$("loginBtn").onclick = async () => {
+  try { token = (await api("/auth/login", { method: "POST", body: JSON.stringify({ email: $("email").value, password: $("password").value }) })).token;
+        localStorage.setItem("token", token); show("Вхід виконано", true); refreshSession(); } catch (e) { show(e.message, false); }
+};
+$("registerBtn").onclick = async () => {
+  try { await api("/auth/register", { method: "POST", body: JSON.stringify({ email: $("email").value, password: $("password").value, last_name: $("lastName").value,
+    first_name: $("firstName").value, middle_name: $("middleName").value }) });
+        show("Реєстрація успішна, тепер увійдіть", true); } catch (e) { show(e.message, false); }
+};
+$("logoutBtn").onclick = async () => { try { await api("/auth/logout", { method: "POST" }); } catch {} token = ""; localStorage.removeItem("token"); $("bookForm").classList.add("hidden"); refreshSession(); };
+$("filterBtn").onclick = () => loadRooms().catch(e => show(e.message, false));
+$("availBtn").onclick = () => loadAvailability().catch(e => show(e.message, false));
+$("bookBtn").onclick = async () => {
+  const d = $("date").value;
+  try { await api("/bookings", { method: "POST", body: JSON.stringify({ room_id: selectedRoom.id, start: d + "T" + $("start").value, end: d + "T" + $("end").value, purpose: $("purpose").value }) });
+        show("Аудиторію заброньовано", true); loadBookings(); loadAvailability(); } catch (e) { show(e.message, false); }
+};
+
+loadRooms().then(refreshSession).catch(e => show(e.message, false));
+</script>
+</body>
+</html>
