@@ -5,7 +5,7 @@ import pytest
 from roombooking.models import Role
 from roombooking.repositories import (BookingRepository, RoomRepository,
                                       TokenRepository, UserRepository)
-from roombooking.services import AuthService, BookingService, RoomService
+from roombooking.services import AuthService, BookingService, RoomService, UserService
 
 # Фіксований «поточний» час, щоб тести не залежали від дати запуску.
 NOW = datetime(2026, 12, 7, 9, 0)
@@ -108,7 +108,8 @@ def services():
     users, rooms, bookings, tokens = MemUsers(), MemRooms(), MemBookings(), MemTokens()
     return {
         "auth": AuthService(users, tokens),
-        "rooms": RoomService(rooms, bookings),
+        "users": UserService(users, tokens),
+        "rooms": RoomService(rooms, bookings, clock=fixed_clock),
         "bookings": BookingService(rooms, bookings, clock=fixed_clock),
     }
 
