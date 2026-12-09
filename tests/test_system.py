@@ -55,3 +55,33 @@ def test_nfr_response_time_under_200ms(client, admin_headers):
 def test_nfr_errors_are_json_with_message(client):
     resp = client.post("/api/auth/login", json={"email": "x@kpi.ua", "password": "y"})
     assert resp.is_json and resp.get_json()["error"]
+
+
+def test_admin_scenario(client, admin_headers):
+    """Адміністратор додає й редагує аудиторію, закриває її на ремонт, переглядає всі
+    бронювання, блокує порушника та дивиться статистику завантаженості."""
+    room = client.post("/api/rooms", headers=admin_headers,
+                       json={"number": "301", "building": "Корпус 15", "capacity": 40}).get_json()
+    client.patch(f"/api/rooms/{room['id']}", headers=admin_headers, json={"has_projector": True})
+
+    client.post("/api/auth/register", json={"email": "taras@kpi.ua", "last_name": "Мельник", "first_name": "Тарас",
+                                            "password": "password1"})
+    user = login(client, "taras@kpi.ua", "password1")
+    booking = client.post("/api/bookings", headers=user,
+                          json={"room_id": room["id"], "start": "2026-12-10T10:00",
+                                "end": "2026-12-10T12:00", "purpose": "Репетиція"}).get_json()
+
+    all_items = client.get("/api/admin/bookings?date=2026-12-10", headers=admin_headers).get_json()
+    assert [b["user"]["email"] for b in all_items] == ["taras@kpi.ua"]
+    stats = client.get("/api/admin/stats?from=2026-12-10&to=2026-12-10",
+                       headers=admin_headers).get_json()["rooms"]
+    assert stats[0]["hours"] == 2.0
+
+    client.patch(f"/api/rooms/{room['id']}", headers=admin_headers, json={"is_available": False})
+    assert client.delete(f"/api/bookings/{booking['id']}", headers=admin_headers).status_code == 200
+    assert client.get(f"/api/rooms/{room['id']}/availability?date=2026-12-11").get_json() == []
+
+    users = client.get("/api/admin/users", headers=admin_headers).get_json()
+    taras = next(u for u in users if u["email"] == "taras@kpi.ua")
+    client.patch(f"/api/admin/users/{taras['id']}", headers=admin_headers, json={"is_active": False})
+    assert client.get("/api/bookings", headers=user).status_code == 401
