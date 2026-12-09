@@ -10,7 +10,7 @@ from . import db
 from .api import api
 from .repositories import (SqliteBookingRepository, SqliteRoomRepository,
                            SqliteTokenRepository, SqliteUserRepository)
-from .services import AuthService, BookingService, RoomService
+from .services import AuthService, BookingService, RoomService, UserService
 
 
 def create_app(database: str | None = None, clock=datetime.now) -> Flask:
@@ -21,9 +21,9 @@ def create_app(database: str | None = None, clock=datetime.now) -> Flask:
     bookings, tokens = SqliteBookingRepository(conn), SqliteTokenRepository(conn)
     app.extensions["roombooking"] = {
         "conn": conn,
-        "users": users,
         "auth": AuthService(users, tokens),
-        "rooms": RoomService(rooms, bookings),
+        "users": UserService(users, tokens),
+        "rooms": RoomService(rooms, bookings, clock=clock),
         "bookings": BookingService(rooms, bookings, clock=clock),
     }
     app.register_blueprint(api)
