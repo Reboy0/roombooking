@@ -32,6 +32,12 @@ class MemUsers(UserRepository):
     def get_by_email(self, email):
         return next((u for u in self.items.values() if u.email == email), None)
 
+    def list(self):
+        return sorted(self.items.values(), key=lambda u: (u.last_name, u.first_name, u.middle_name))
+
+    def update(self, user):
+        self.items[user.id] = user
+
 
 class MemRooms(RoomRepository):
     def __init__(self):
@@ -47,6 +53,9 @@ class MemRooms(RoomRepository):
 
     def list(self):
         return list(self.items.values())
+
+    def update(self, room):
+        self.items[room.id] = room
 
     def delete(self, room_id):
         self.items.pop(room_id, None)
@@ -73,6 +82,9 @@ class MemBookings(BookingRepository):
     def list_for_user(self, user_id):
         return [b for b in self.items.values() if b.user_id == user_id]
 
+    def list_all(self):
+        return sorted(self.items.values(), key=lambda b: b.start)
+
 
 class MemTokens(TokenRepository):
     def __init__(self):
@@ -86,6 +98,9 @@ class MemTokens(TokenRepository):
 
     def delete(self, token):
         self.items.pop(token, None)
+
+    def delete_for_user(self, user_id):
+        self.items = {t: u for t, u in self.items.items() if u != user_id}
 
 
 @pytest.fixture

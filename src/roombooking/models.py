@@ -26,6 +26,7 @@ class User:
     password_hash: str
     middle_name: str = ""
     role: Role = Role.STUDENT
+    is_active: bool = True
     id: Optional[int] = None
 
     @property
@@ -36,7 +37,8 @@ class User:
     def to_dict(self) -> dict:
         return {"id": self.id, "email": self.email, "last_name": self.last_name,
                 "first_name": self.first_name, "middle_name": self.middle_name,
-                "full_name": self.full_name, "role": self.role.value}
+                "full_name": self.full_name, "role": self.role.value,
+                "is_active": self.is_active}
 
 
 @dataclass
@@ -46,12 +48,16 @@ class Room:
     capacity: int
     has_projector: bool = False
     has_computers: bool = False
+    is_available: bool = True
     id: Optional[int] = None
+
+    def label(self) -> str:
+        return f"{self.building}, ауд. {self.number}"
 
     def to_dict(self) -> dict:
         return {"id": self.id, "number": self.number, "building": self.building,
                 "capacity": self.capacity, "has_projector": self.has_projector,
-                "has_computers": self.has_computers}
+                "has_computers": self.has_computers, "is_available": self.is_available}
 
 
 @dataclass
@@ -68,6 +74,9 @@ class Booking:
     def overlaps(self, start: datetime, end: datetime) -> bool:
         """Перевіряє, чи перетинається бронювання з інтервалом [start, end)."""
         return self.status == BookingStatus.ACTIVE and self.start < end and start < self.end
+
+    def hours(self) -> float:
+        return (self.end - self.start).total_seconds() / 3600
 
     def to_dict(self) -> dict:
         return {"id": self.id, "room_id": self.room_id, "user_id": self.user_id,
