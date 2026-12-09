@@ -27,7 +27,7 @@ def test_cancelled_booking_never_overlaps():
 def test_room_to_dict_contains_equipment():
     d = Room(number="14", building="Корпус 7", capacity=20, has_computers=True, id=3).to_dict()
     assert d == {"id": 3, "number": "14", "building": "Корпус 7", "capacity": 20,
-                 "has_projector": False, "has_computers": True}
+                 "has_projector": False, "has_computers": True, "is_available": True}
 
 
 def test_booking_to_dict_formats_dates():

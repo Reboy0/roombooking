@@ -1,7 +1,7 @@
 """REST API (шар представлення)."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from functools import wraps
 
 from flask import Blueprint, current_app, g, jsonify, request
@@ -27,6 +27,17 @@ def _parse_dt(value, field: str) -> datetime:
         return datetime.fromisoformat(str(value))
     except (TypeError, ValueError):
         raise ValidationError(f"Поле '{field}' має бути датою у форматі ISO 8601") from None
+
+
+def _parse_date(value, field: str) -> date:
+    try:
+        return date.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        raise ValidationError(f"Поле '{field}' має бути датою у форматі YYYY-MM-DD") from None
+
+
+def _optional_dt(data: dict, field: str):
+    return _parse_dt(data[field], field) if data.get(field) else None
 
 
 def _token() -> str:
@@ -83,6 +94,24 @@ def me():
     return jsonify(g.user.to_dict())
 
 
+@api.patch("/auth/me")
+@login_required
+def update_me():
+    d, user = _json(), g.user
+    return jsonify(_svc("auth").update_profile(
+        user, d.get("last_name", user.last_name), d.get("first_name", user.first_name),
+        d.get("middle_name", user.middle_name)).to_dict())
+
+
+@api.post("/auth/password")
+@login_required
+def change_password():
+    d = _json()
+    _svc("auth").change_password(g.user, d.get("old_password"), d.get("new_password"),
+                                 keep_token=_token())
+    return "", 204
+
+
 # ----------------------------------------------------------------- rooms
 
 def _flag(name):
@@ -96,7 +125,8 @@ def list_rooms():
         min_capacity = int(request.args.get("min_capacity", 0))
     except ValueError:
         raise ValidationError("min_capacity має бути числом") from None
-    rooms = _svc("rooms").list_rooms(min_capacity, _flag("projector"), _flag("computers"))
+    rooms = _svc("rooms").list_rooms(min_capacity, _flag("projector"), _flag("computers"),
+                                     request.args.get("building", ""))
     return jsonify([r.to_dict() for r in rooms])
 
 
@@ -114,6 +144,16 @@ def create_room():
     return jsonify(room.to_dict()), 201
 
 
+@api.patch("/rooms/<int:room_id>")
+@login_required
+def update_room(room_id):
+    d = _json()
+    allowed = ("number", "building", "capacity", "has_projector", "has_computers",
+               "is_available")
+    room = _svc("rooms").update(g.user, room_id, **{k: d[k] for k in allowed if k in d})
+    return jsonify(room.to_dict())
+
+
 @api.delete("/rooms/<int:room_id>")
 @login_required
 def delete_room(room_id):
@@ -127,12 +167,19 @@ def availability(room_id):
     return jsonify(_svc("rooms").availability(room_id, day))
 
 
+@api.get("/rooms/<int:room_id>/schedule")
+def schedule(room_id):
+    day = _parse_dt(request.args.get("date", datetime.now().date().isoformat()), "date")
+    return jsonify(_svc("rooms").schedule(room_id, day))
+
+
 # -------------------------------------------------------------- bookings
 
 @api.get("/bookings")
 @login_required
 def my_bookings():
-    return jsonify([b.to_dict() for b in _svc("bookings").my_bookings(g.user)])
+    items = _svc("bookings").my_bookings(g.user, request.args.get("scope", "all"))
+    return jsonify([b.to_dict() for b in items])
 
 
 @api.post("/bookings")
@@ -148,7 +195,69 @@ def create_booking():
     return jsonify(booking.to_dict()), 201
 
 
+@api.patch("/bookings/<int:booking_id>")
+@login_required
+def reschedule_booking(booking_id):
+    d = _json()
+    booking = _svc("bookings").reschedule(g.user, booking_id, _optional_dt(d, "start"),
+                                          _optional_dt(d, "end"), d.get("purpose"))
+    return jsonify(booking.to_dict())
+
+
 @api.delete("/bookings/<int:booking_id>")
 @login_required
 def cancel_booking(booking_id):
     return jsonify(_svc("bookings").cancel(g.user, booking_id).to_dict())
+
+
+# ----------------------------------------------------------------- admin
+
+def _booking_details(booking) -> dict:
+    """Бронювання з назвою аудиторії та даними користувача — для адмін-панелі."""
+    data = booking.to_dict()
+    user = _svc("users").get(booking.user_id)
+    data["room"] = _svc("rooms").get(booking.room_id).label()
+    data["user"] = {"full_name": user.full_name, "email": user.email}
+    return data
+
+
+@api.get("/admin/bookings")
+@login_required
+def all_bookings():
+    day = _parse_date(request.args["date"], "date") if request.args.get("date") else None
+    try:
+        room_id = int(request.args["room_id"]) if request.args.get("room_id") else None
+    except ValueError:
+        raise ValidationError("room_id має бути числом") from None
+    items = _svc("bookings").all_bookings(g.user, day, room_id, request.args.get("status"))
+    return jsonify([_booking_details(b) for b in items])
+
+
+@api.get("/admin/users")
+@login_required
+def list_users():
+    return jsonify([u.to_dict() for u in _svc("users").list_users(g.user)])
+
+
+@api.patch("/admin/users/<int:user_id>")
+@login_required
+def update_user(user_id):
+    d = _json()
+    user = None
+    if "role" in d:
+        user = _svc("users").set_role(g.user, user_id, d["role"])
+    if "is_active" in d:
+        user = _svc("users").set_active(g.user, user_id, bool(d["is_active"]))
+    if user is None:
+        raise ValidationError("Вкажіть role або is_active")
+    return jsonify(user.to_dict())
+
+
+@api.get("/admin/stats")
+@login_required
+def stats():
+    today = datetime.now().date()
+    date_from = _parse_date(request.args.get("from", today.isoformat()), "from")
+    date_to = _parse_date(request.args.get("to", (date_from + timedelta(days=6)).isoformat()), "to")
+    return jsonify({"from": date_from.isoformat(), "to": date_to.isoformat(),
+                    "rooms": _svc("rooms").stats(g.user, date_from, date_to)})

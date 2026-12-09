@@ -5,70 +5,190 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RoomBooking — бронювання аудиторій</title>
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 960px; margin: 24px auto; padding: 0 16px; color: #1f2933; }
-  h1 { margin-bottom: 4px; } .muted { color: #6b7785; }
+  body { font-family: system-ui, sans-serif; max-width: 1040px; margin: 24px auto; padding: 0 16px; color: #1f2933; }
+  h1 { margin-bottom: 4px; } h2 { margin-top: 0; } h3 { margin: 16px 0 6px; } .muted { color: #6b7785; }
   section { border: 1px solid #d9dee5; border-radius: 8px; padding: 16px; margin: 16px 0; }
   input, select, button { font: inherit; padding: 6px 8px; margin: 4px 4px 4px 0; }
   button { cursor: pointer; background: #2457c5; color: #fff; border: 0; border-radius: 6px; }
-  button.secondary { background: #e6eaf0; color: #1f2933; }
-  table { width: 100%; border-collapse: collapse; } td, th { padding: 6px; border-bottom: 1px solid #eef1f4; text-align: left; }
+  button.secondary { background: #e6eaf0; color: #1f2933; } button.danger { background: #b42318; }
+  button.small { padding: 3px 8px; font-size: .9em; }
+  table { width: 100%; border-collapse: collapse; } td, th { padding: 6px; border-bottom: 1px solid #eef1f4; text-align: left; vertical-align: top; }
   #msg { min-height: 1.4em; } .error { color: #b42318; } .ok { color: #157f3b; }
-  .hidden { display: none; }
+  .hidden { display: none !important; }
+  nav { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0; }
+  nav button { background: #e6eaf0; color: #1f2933; } nav button.active { background: #2457c5; color: #fff; }
+  .badge { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: .85em; background: #eef1f4; }
+  .badge.closed { background: #fde8e7; color: #b42318; } .badge.off { background: #fde8e7; color: #b42318; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  @media (max-width: 600px) { td, th { padding: 4px; font-size: .9em; } }
 </style>
 </head>
 <body>
 <h1>RoomBooking</h1>
 <p class="muted">Бронювання навчальних аудиторій університету</p>
-<p id="msg"></p>
 
 <section id="auth">
   <h2>Вхід / реєстрація</h2>
-  <input id="email" type="email" placeholder="Email">
-  <input id="password" type="password" placeholder="Пароль (від 8 символів)">
-  <input id="lastName" placeholder="Прізвище (для реєстрації)">
+  <div class="row">
+    <input id="email" type="email" placeholder="Email">
+    <input id="password" type="password" placeholder="Пароль (від 8 символів)">
+    <input id="lastName" placeholder="Прізвище (для реєстрації)">
     <input id="firstName" placeholder="Ім'я">
     <input id="middleName" placeholder="По батькові (необов'язково)">
-  <button id="loginBtn">Увійти</button>
-  <button id="registerBtn" class="secondary">Зареєструватися</button>
+    <button id="loginBtn">Увійти</button>
+    <button id="registerBtn" class="secondary">Зареєструватися</button>
+  </div>
 </section>
 
 <section id="session" class="hidden">
-  <span id="who"></span> <button id="logoutBtn" class="secondary">Вийти</button>
+  <span id="who"></span> <button id="logoutBtn" class="secondary small">Вийти</button>
 </section>
 
-<section>
-  <h2>Аудиторії</h2>
-  <label>Місткість від <input id="minCap" type="number" min="0" value="0" style="width:80px"></label>
-  <label><input id="projector" type="checkbox"> проєктор</label>
-  <label><input id="computers" type="checkbox"> комп'ютери</label>
-  <button id="filterBtn" class="secondary">Знайти</button>
-  <table><thead><tr><th>Корпус</th><th>№</th><th>Місць</th><th>Обладнання</th><th></th></tr></thead>
-  <tbody id="rooms"></tbody></table>
-</section>
+<p id="msg"></p>
 
-<section id="bookForm" class="hidden">
-  <h2>Бронювання аудиторії <span id="bookRoom"></span></h2>
-  <input id="date" type="date">
-  <button id="availBtn" class="secondary">Вільний час</button>
-  <div id="avail" class="muted"></div>
-  <input id="start" type="time" value="10:00"> — <input id="end" type="time" value="11:30">
-  <input id="purpose" placeholder="Мета (лекція, консультація…)" style="width:260px">
-  <button id="bookBtn">Забронювати</button>
-</section>
+<nav id="tabs">
+  <button data-tab="roomsTab" class="active">Аудиторії</button>
+  <button data-tab="mineTab" class="user-only hidden">Мої бронювання</button>
+  <button data-tab="profileTab" class="user-only hidden">Профіль</button>
+  <button data-tab="adminTab" class="admin-only hidden">Адміністрування</button>
+</nav>
 
-<section id="mine" class="hidden">
-  <h2>Мої бронювання</h2>
-  <table><thead><tr><th>Аудиторія</th><th>Початок</th><th>Кінець</th><th>Мета</th><th>Статус</th><th></th></tr></thead>
-  <tbody id="bookings"></tbody></table>
-</section>
+<!-- ============================== Аудиторії -->
+<div id="roomsTab" class="tab">
+  <section>
+    <h2>Аудиторії</h2>
+    <div class="row">
+      <input id="building" placeholder="Корпус" style="width:110px">
+      <label>Місткість від <input id="minCap" type="number" min="0" value="0" style="width:70px"></label>
+      <label><input id="projector" type="checkbox"> проєктор</label>
+      <label><input id="computers" type="checkbox"> комп'ютери</label>
+      <button id="filterBtn" class="secondary">Знайти</button>
+    </div>
+    <table><thead><tr><th>Корпус</th><th>№</th><th>Місць</th><th>Обладнання</th><th></th></tr></thead>
+    <tbody id="rooms"></tbody></table>
+  </section>
+
+  <section id="roomDetails" class="hidden">
+    <h2>Аудиторія <span id="roomTitle"></span></h2>
+    <div class="row">
+      <input id="date" type="date">
+      <button id="availBtn" class="secondary">Вільний час</button>
+      <button id="scheduleBtn" class="secondary">Розклад на день</button>
+    </div>
+    <div id="avail" class="muted"></div>
+    <table id="scheduleTable" class="hidden"><thead><tr><th>Початок</th><th>Кінець</th><th>Мета</th></tr></thead><tbody id="schedule"></tbody></table>
+    <div id="bookForm" class="hidden">
+      <h3>Забронювати</h3>
+      <div class="row">
+        <input id="start" type="time" value="10:00"> — <input id="end" type="time" value="11:30">
+        <input id="purpose" placeholder="Мета (лекція, консультація…)" style="width:240px">
+        <button id="bookBtn">Забронювати</button>
+      </div>
+    </div>
+    <p id="loginHint" class="muted">Увійдіть, щоб забронювати аудиторію.</p>
+  </section>
+</div>
+
+<!-- ============================== Мої бронювання -->
+<div id="mineTab" class="tab hidden">
+  <section>
+    <h2>Мої бронювання</h2>
+    <label>Показати
+      <select id="scope">
+        <option value="upcoming">майбутні</option><option value="past">минулі</option>
+        <option value="cancelled">скасовані</option><option value="all">усі</option>
+      </select></label>
+    <table><thead><tr><th>Аудиторія</th><th>Дата</th><th>Час</th><th>Мета</th><th>Статус</th><th></th></tr></thead>
+    <tbody id="bookings"></tbody></table>
+  </section>
+  <section id="editForm" class="hidden">
+    <h2>Перенести бронювання <span id="editTitle"></span></h2>
+    <div class="row">
+      <input id="editDate" type="date">
+      <input id="editStart" type="time"> — <input id="editEnd" type="time">
+      <input id="editPurpose" placeholder="Мета" style="width:220px">
+      <button id="saveEditBtn">Зберегти</button>
+      <button id="cancelEditBtn" class="secondary">Закрити</button>
+    </div>
+  </section>
+</div>
+
+<!-- ============================== Профіль -->
+<div id="profileTab" class="tab hidden">
+  <section>
+    <h2>Профіль</h2>
+    <p>Email: <b id="profileEmail"></b> · роль: <b id="profileRole"></b></p>
+    <div class="row">
+      <input id="profileLast" placeholder="Прізвище">
+      <input id="profileFirst" placeholder="Ім'я">
+      <input id="profileMiddle" placeholder="По батькові">
+      <button id="saveProfileBtn">Зберегти</button>
+    </div>
+    <h3>Зміна пароля</h3>
+    <div class="row">
+      <input id="oldPassword" type="password" placeholder="Поточний пароль">
+      <input id="newPassword" type="password" placeholder="Новий пароль (від 8 символів)">
+      <button id="passwordBtn">Змінити пароль</button>
+    </div>
+  </section>
+</div>
+
+<!-- ============================== Адміністрування -->
+<div id="adminTab" class="tab hidden">
+  <section>
+    <h2>Керування аудиторіями</h2>
+    <div class="row">
+      <input id="newBuilding" placeholder="Корпус" style="width:110px">
+      <input id="newNumber" placeholder="Номер" style="width:80px">
+      <input id="newCapacity" type="number" min="1" placeholder="Місць" style="width:80px">
+      <label><input id="newProjector" type="checkbox"> проєктор</label>
+      <label><input id="newComputers" type="checkbox"> комп'ютери</label>
+      <button id="addRoomBtn">Додати аудиторію</button>
+    </div>
+    <table><thead><tr><th>Корпус</th><th>№</th><th>Місць</th><th>Проєктор</th><th>Комп'ютери</th><th>Стан</th><th></th></tr></thead>
+    <tbody id="adminRooms"></tbody></table>
+  </section>
+
+  <section>
+    <h2>Усі бронювання</h2>
+    <div class="row">
+      <input id="adminDate" type="date">
+      <select id="adminRoom"><option value="">усі аудиторії</option></select>
+      <select id="adminStatus"><option value="">усі статуси</option><option value="active">активні</option><option value="cancelled">скасовані</option></select>
+      <button id="adminBookingsBtn" class="secondary">Показати</button>
+    </div>
+    <table><thead><tr><th>Аудиторія</th><th>Початок</th><th>Кінець</th><th>Користувач</th><th>Мета</th><th>Статус</th><th></th></tr></thead>
+    <tbody id="adminBookings"></tbody></table>
+  </section>
+
+  <section>
+    <h2>Користувачі</h2>
+    <table><thead><tr><th>ПІБ</th><th>Email</th><th>Роль</th><th>Стан</th><th></th></tr></thead>
+    <tbody id="users"></tbody></table>
+  </section>
+
+  <section>
+    <h2>Статистика завантаженості</h2>
+    <div class="row">
+      з <input id="statsFrom" type="date"> по <input id="statsTo" type="date">
+      <button id="statsBtn" class="secondary">Порахувати</button>
+    </div>
+    <table><thead><tr><th>Аудиторія</th><th>Бронювань</th><th>Годин</th><th>Завантаженість</th></tr></thead>
+    <tbody id="stats"></tbody></table>
+  </section>
+</div>
 
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ROLES = { student: "студент", teacher: "викладач", admin: "адміністратор" };
+const STATUS = { active: "активне", cancelled: "скасоване" };
 let token = localStorage.getItem("token") || "";
-let rooms = [], selectedRoom = null;
+let me = null, rooms = [], allRooms = [], selectedRoom = null, editing = null;
 
 function show(text, ok) { $("msg").textContent = text; $("msg").className = ok ? "ok" : "error"; }
+const today = (shift = 0) => new Date(Date.now() + shift * 86400000).toISOString().slice(0, 10);
+const roomLabel = (id) => { const r = allRooms.find(x => x.id === id); return r ? r.building + ", " + r.number : "#" + id; };
 
 async function api(path, options = {}) {
   const headers = { "Content-Type": "application/json" };
@@ -78,19 +198,55 @@ async function api(path, options = {}) {
   if (!res.ok) throw new Error(body && body.error ? body.error : "Помилка " + res.status);
   return body;
 }
+const send = (path, method, data) => api(path, { method, body: JSON.stringify(data || {}) });
+const guard = (fn) => async (...args) => { try { await fn(...args); } catch (e) { show(e.message, false); } };
 
-async function refreshSession() {
-  if (!token) { $("auth").classList.remove("hidden"); $("session").classList.add("hidden"); $("mine").classList.add("hidden"); return; }
-  try {
-    const me = await api("/auth/me");
-    $("who").textContent = me.full_name + " (" + me.role + ")";
-    $("auth").classList.add("hidden"); $("session").classList.remove("hidden"); $("mine").classList.remove("hidden");
-    loadBookings();
-  } catch { token = ""; localStorage.removeItem("token"); refreshSession(); }
+function button(text, cls, onclick) {
+  const b = document.createElement("button"); b.textContent = text; b.className = cls + " small"; b.onclick = guard(onclick); return b;
 }
 
+// ------------------------------------------------------------ навігація
+function openTab(id) {
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("hidden", t.id !== id));
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === id));
+  const fail = (e) => show(e.message, false);
+  if (id === "mineTab") loadBookings().catch(fail);
+  if (id === "profileTab") fillProfile();
+  if (id === "adminTab") loadAdmin().catch(fail);
+}
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = guard(() => openTab(b.dataset.tab)));
+
+// ------------------------------------------------------------ сесія
+async function refreshSession() {
+  me = null;
+  if (token) { try { me = await api("/auth/me"); } catch { token = ""; localStorage.removeItem("token"); } }
+  $("auth").classList.toggle("hidden", !!me); $("session").classList.toggle("hidden", !me);
+  document.querySelectorAll(".user-only").forEach(e => e.classList.toggle("hidden", !me));
+  document.querySelectorAll(".admin-only").forEach(e => e.classList.toggle("hidden", !me || me.role !== "admin"));
+  if (me) $("who").textContent = me.full_name + " (" + ROLES[me.role] + ")";
+  $("bookForm").classList.toggle("hidden", !me); $("loginHint").classList.toggle("hidden", !!me);
+  if (!me) openTab("roomsTab");
+}
+
+$("loginBtn").onclick = guard(async () => {
+  token = (await send("/auth/login", "POST", { email: $("email").value, password: $("password").value })).token;
+  localStorage.setItem("token", token); $("password").value = ""; show("Вхід виконано", true); await refreshSession();
+});
+$("registerBtn").onclick = guard(async () => {
+  await send("/auth/register", "POST", { email: $("email").value, password: $("password").value, last_name: $("lastName").value,
+    first_name: $("firstName").value, middle_name: $("middleName").value });
+  show("Реєстрація успішна, тепер увійдіть", true);
+});
+$("logoutBtn").onclick = async () => {
+  try { await api("/auth/logout", { method: "POST" }); } catch {}
+  token = ""; localStorage.removeItem("token");
+  ["purpose", "oldPassword", "newPassword"].forEach(id => $(id).value = "");
+  $("editForm").classList.add("hidden"); show("Ви вийшли із системи", true); refreshSession();
+};
+
+// ------------------------------------------------------------ аудиторії
 async function loadRooms() {
-  const q = new URLSearchParams({ min_capacity: $("minCap").value || 0 });
+  const q = new URLSearchParams({ min_capacity: $("minCap").value || 0, building: $("building").value });
   if ($("projector").checked) q.set("projector", "true");
   if ($("computers").checked) q.set("computers", "true");
   rooms = await api("/rooms?" + q);
@@ -98,18 +254,19 @@ async function loadRooms() {
   for (const r of rooms) {
     const tr = document.createElement("tr");
     const eq = [r.has_projector ? "проєктор" : "", r.has_computers ? "комп'ютери" : ""].filter(Boolean).join(", ") || "—";
-    tr.innerHTML = `<td>${esc(r.building)}</td><td>${esc(r.number)}</td><td>${r.capacity}</td><td>${eq}</td><td><button class="secondary">Обрати</button></td>`;
-    tr.querySelector("button").onclick = () => selectRoom(r);
+    const state = r.is_available ? "" : ' <span class="badge closed">закрита</span>';
+    tr.innerHTML = `<td>${esc(r.building)}</td><td>${esc(r.number)}${state}</td><td>${r.capacity}</td><td>${eq}</td><td></td>`;
+    tr.lastChild.appendChild(button("Обрати", "secondary", () => selectRoom(r)));
     $("rooms").appendChild(tr);
   }
 }
 
 function selectRoom(r) {
-  if (!token) { show("Увійдіть, щоб бронювати", false); return; }
   selectedRoom = r;
-  $("bookRoom").textContent = r.building + ", ауд. " + r.number;
-  $("bookForm").classList.remove("hidden");
-  if (!$("date").value) $("date").value = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  $("roomTitle").textContent = r.building + ", ауд. " + r.number + (r.is_available ? "" : " (закрита для бронювання)");
+  $("roomDetails").classList.remove("hidden");
+  if (!$("date").value) $("date").value = today(1);
+  $("avail").textContent = ""; $("scheduleTable").classList.add("hidden");
 }
 
 async function loadAvailability() {
@@ -117,39 +274,163 @@ async function loadAvailability() {
   $("avail").textContent = slots.length ? "Вільно: " + slots.map(s => s.start.slice(11) + "–" + s.end.slice(11)).join(", ") : "Вільного часу немає";
 }
 
-async function loadBookings() {
-  const list = await api("/bookings");
-  $("bookings").innerHTML = "";
-  for (const b of list) {
-    const r = rooms.find(x => x.id === b.room_id);
+async function loadSchedule() {
+  const items = await api(`/rooms/${selectedRoom.id}/schedule?date=${$("date").value}`);
+  $("schedule").innerHTML = items.length ? "" : '<tr><td colspan="3" class="muted">Бронювань на цей день немає</td></tr>';
+  for (const b of items) {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td>${r ? esc(r.building + ", " + r.number) : b.room_id}</td><td>${b.start.replace("T", " ")}</td><td>${b.end.slice(11)}</td><td>${esc(b.purpose)}</td><td>${b.status === "active" ? "активне" : "скасоване"}</td><td></td>`;
-    if (b.status === "active") {
-      const btn = document.createElement("button"); btn.className = "secondary"; btn.textContent = "Скасувати";
-      btn.onclick = async () => { try { await api("/bookings/" + b.id, { method: "DELETE" }); show("Бронювання скасовано", true); loadBookings(); } catch (e) { show(e.message, false); } };
-      tr.lastChild.appendChild(btn);
+    tr.innerHTML = `<td>${b.start.slice(11)}</td><td>${b.end.slice(11)}</td><td>${esc(b.purpose) || "—"}</td>`;
+    $("schedule").appendChild(tr);
+  }
+  $("scheduleTable").classList.remove("hidden");
+}
+
+$("filterBtn").onclick = guard(loadRooms);
+$("availBtn").onclick = guard(loadAvailability);
+$("scheduleBtn").onclick = guard(loadSchedule);
+$("bookBtn").onclick = guard(async () => {
+  const d = $("date").value;
+  await send("/bookings", "POST", { room_id: selectedRoom.id, start: d + "T" + $("start").value, end: d + "T" + $("end").value, purpose: $("purpose").value });
+  show("Аудиторію заброньовано", true); loadAvailability();
+});
+
+// ------------------------------------------------------------ мої бронювання
+async function loadBookings() {
+  await loadAllRooms();
+  const list = await api("/bookings?scope=" + $("scope").value);
+  $("bookings").innerHTML = list.length ? "" : '<tr><td colspan="6" class="muted">Бронювань немає</td></tr>';
+  for (const b of list) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${esc(roomLabel(b.room_id))}</td><td>${b.start.slice(0, 10)}</td><td>${b.start.slice(11)}–${b.end.slice(11)}</td><td>${esc(b.purpose)}</td><td>${STATUS[b.status]}</td><td></td>`;
+    if (b.status === "active" && new Date(b.end) > new Date()) {
+      tr.lastChild.appendChild(button("Перенести", "secondary", () => openEdit(b)));
+      tr.lastChild.appendChild(button("Скасувати", "danger", async () => {
+        await api("/bookings/" + b.id, { method: "DELETE" }); show("Бронювання скасовано", true); loadBookings();
+      }));
     }
     $("bookings").appendChild(tr);
   }
 }
 
-$("loginBtn").onclick = async () => {
-  try { token = (await api("/auth/login", { method: "POST", body: JSON.stringify({ email: $("email").value, password: $("password").value }) })).token;
-        localStorage.setItem("token", token); show("Вхід виконано", true); refreshSession(); } catch (e) { show(e.message, false); }
-};
-$("registerBtn").onclick = async () => {
-  try { await api("/auth/register", { method: "POST", body: JSON.stringify({ email: $("email").value, password: $("password").value, last_name: $("lastName").value,
-    first_name: $("firstName").value, middle_name: $("middleName").value }) });
-        show("Реєстрація успішна, тепер увійдіть", true); } catch (e) { show(e.message, false); }
-};
-$("logoutBtn").onclick = async () => { try { await api("/auth/logout", { method: "POST" }); } catch {} token = ""; localStorage.removeItem("token"); $("bookForm").classList.add("hidden"); refreshSession(); };
-$("filterBtn").onclick = () => loadRooms().catch(e => show(e.message, false));
-$("availBtn").onclick = () => loadAvailability().catch(e => show(e.message, false));
-$("bookBtn").onclick = async () => {
-  const d = $("date").value;
-  try { await api("/bookings", { method: "POST", body: JSON.stringify({ room_id: selectedRoom.id, start: d + "T" + $("start").value, end: d + "T" + $("end").value, purpose: $("purpose").value }) });
-        show("Аудиторію заброньовано", true); loadBookings(); loadAvailability(); } catch (e) { show(e.message, false); }
-};
+function openEdit(b) {
+  editing = b;
+  $("editTitle").textContent = roomLabel(b.room_id);
+  $("editDate").value = b.start.slice(0, 10); $("editStart").value = b.start.slice(11); $("editEnd").value = b.end.slice(11);
+  $("editPurpose").value = b.purpose; $("editForm").classList.remove("hidden");
+}
+$("scope").onchange = guard(loadBookings);
+$("cancelEditBtn").onclick = () => $("editForm").classList.add("hidden");
+$("saveEditBtn").onclick = guard(async () => {
+  const d = $("editDate").value;
+  await send("/bookings/" + editing.id, "PATCH", { start: d + "T" + $("editStart").value, end: d + "T" + $("editEnd").value, purpose: $("editPurpose").value });
+  $("editForm").classList.add("hidden"); show("Бронювання змінено", true); loadBookings();
+});
+
+// ------------------------------------------------------------ профіль
+function fillProfile() {
+  $("profileEmail").textContent = me.email; $("profileRole").textContent = ROLES[me.role]; $("profileLast").value = me.last_name; $("profileFirst").value = me.first_name; $("profileMiddle").value = me.middle_name;
+}
+$("saveProfileBtn").onclick = guard(async () => {
+  me = await send("/auth/me", "PATCH", { last_name: $("profileLast").value, first_name: $("profileFirst").value, middle_name: $("profileMiddle").value });
+  $("who").textContent = me.full_name + " (" + ROLES[me.role] + ")"; show("Профіль збережено", true);
+});
+$("passwordBtn").onclick = guard(async () => {
+  await send("/auth/password", "POST", { old_password: $("oldPassword").value, new_password: $("newPassword").value });
+  $("oldPassword").value = $("newPassword").value = ""; show("Пароль змінено", true);
+});
+
+// ------------------------------------------------------------ адміністрування
+async function loadAllRooms() { allRooms = await api("/rooms"); }
+
+async function loadAdmin() {
+  await loadAllRooms();
+  renderAdminRooms();
+  if (!$("statsFrom").value) { $("statsFrom").value = today(); $("statsTo").value = today(6); }
+  await Promise.all([loadAdminBookings(), loadUsers(), loadStats()]);
+}
+
+function renderAdminRooms() {
+  $("adminRooms").innerHTML = "";
+  $("adminRoom").innerHTML = '<option value="">усі аудиторії</option>';
+  for (const r of allRooms) {
+    $("adminRoom").insertAdjacentHTML("beforeend", `<option value="${r.id}">${esc(r.building + ", " + r.number)}</option>`);
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td><input value="${esc(r.building)}" style="width:100px"></td><td><input value="${esc(r.number)}" style="width:60px"></td>
+      <td><input type="number" min="1" value="${r.capacity}" style="width:70px"></td>
+      <td><input type="checkbox" ${r.has_projector ? "checked" : ""}></td><td><input type="checkbox" ${r.has_computers ? "checked" : ""}></td>
+      <td>${r.is_available ? "відкрита" : '<span class="badge closed">закрита</span>'}</td><td></td>`;
+    const [building, number, capacity, projector, computers] = tr.querySelectorAll("input");
+    tr.lastChild.appendChild(button("Зберегти", "secondary", async () => {
+      await send("/rooms/" + r.id, "PATCH", { building: building.value, number: number.value, capacity: capacity.value,
+        has_projector: projector.checked, has_computers: computers.checked });
+      show("Аудиторію оновлено", true); loadAdmin(); loadRooms();
+    }));
+    tr.lastChild.appendChild(button(r.is_available ? "Закрити" : "Відкрити", "secondary", async () => {
+      await send("/rooms/" + r.id, "PATCH", { is_available: !r.is_available });
+      show(r.is_available ? "Аудиторію закрито для бронювання" : "Аудиторію відкрито", true); loadAdmin(); loadRooms();
+    }));
+    tr.lastChild.appendChild(button("Видалити", "danger", async () => {
+      if (!confirm("Видалити аудиторію " + r.building + ", " + r.number + "?")) return;
+      await api("/rooms/" + r.id, { method: "DELETE" }); show("Аудиторію видалено", true); loadAdmin(); loadRooms();
+    }));
+    $("adminRooms").appendChild(tr);
+  }
+}
+
+$("addRoomBtn").onclick = guard(async () => {
+  await send("/rooms", "POST", { building: $("newBuilding").value, number: $("newNumber").value, capacity: $("newCapacity").value,
+    has_projector: $("newProjector").checked, has_computers: $("newComputers").checked });
+  ["newBuilding", "newNumber", "newCapacity"].forEach(id => $(id).value = "");
+  show("Аудиторію додано", true); loadAdmin(); loadRooms();
+});
+
+async function loadAdminBookings() {
+  const q = new URLSearchParams();
+  if ($("adminDate").value) q.set("date", $("adminDate").value);
+  if ($("adminRoom").value) q.set("room_id", $("adminRoom").value);
+  if ($("adminStatus").value) q.set("status", $("adminStatus").value);
+  const list = await api("/admin/bookings?" + q);
+  $("adminBookings").innerHTML = list.length ? "" : '<tr><td colspan="7" class="muted">Бронювань немає</td></tr>';
+  for (const b of list) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${esc(b.room)}</td><td>${b.start.replace("T", " ")}</td><td>${b.end.slice(11)}</td>
+      <td>${esc(b.user.full_name)}<br><span class="muted">${esc(b.user.email)}</span></td><td>${esc(b.purpose)}</td><td>${STATUS[b.status]}</td><td></td>`;
+    if (b.status === "active") tr.lastChild.appendChild(button("Скасувати", "danger", async () => {
+      await api("/bookings/" + b.id, { method: "DELETE" }); show("Бронювання скасовано адміністратором", true); loadAdminBookings();
+    }));
+    $("adminBookings").appendChild(tr);
+  }
+}
+$("adminBookingsBtn").onclick = guard(loadAdminBookings);
+
+async function loadUsers() {
+  const list = await api("/admin/users");
+  $("users").innerHTML = "";
+  for (const u of list) {
+    const tr = document.createElement("tr");
+    const options = Object.entries(ROLES).map(([v, t]) => `<option value="${v}" ${v === u.role ? "selected" : ""}>${t}</option>`).join("");
+    tr.innerHTML = `<td>${esc(u.full_name)}</td><td>${esc(u.email)}</td><td><select>${options}</select></td>
+      <td>${u.is_active ? "активний" : '<span class="badge off">заблокований</span>'}</td><td></td>`;
+    const select = tr.querySelector("select");
+    select.onchange = guard(async () => { await send("/admin/users/" + u.id, "PATCH", { role: select.value }); show("Роль змінено", true); await loadUsers(); });
+    if (u.id !== me.id) tr.lastChild.appendChild(button(u.is_active ? "Заблокувати" : "Розблокувати", u.is_active ? "danger" : "secondary", async () => {
+      await send("/admin/users/" + u.id, "PATCH", { is_active: !u.is_active });
+      show(u.is_active ? "Користувача заблоковано" : "Користувача розблоковано", true); loadUsers();
+    }));
+    $("users").appendChild(tr);
+  }
+}
+
+async function loadStats() {
+  const data = await api(`/admin/stats?from=${$("statsFrom").value}&to=${$("statsTo").value}`);
+  $("stats").innerHTML = "";
+  for (const s of data.rooms) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${esc(s.room)}</td><td>${s.bookings}</td><td>${s.hours}</td><td>${s.utilization}%</td>`;
+    $("stats").appendChild(tr);
+  }
+}
+$("statsBtn").onclick = guard(loadStats);
 
 loadRooms().then(refreshSession).catch(e => show(e.message, false));
 </script>

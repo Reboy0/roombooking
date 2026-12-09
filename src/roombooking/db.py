@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS users (
     first_name    TEXT    NOT NULL,
     middle_name   TEXT    NOT NULL DEFAULT '',
     password_hash TEXT    NOT NULL,
-    role_id       INTEGER NOT NULL REFERENCES roles(id)
+    role_id       INTEGER NOT NULL REFERENCES roles(id),
+    is_active     INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS rooms (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -34,6 +35,7 @@ CREATE TABLE IF NOT EXISTS rooms (
     capacity      INTEGER NOT NULL CHECK (capacity > 0),
     has_projector INTEGER NOT NULL DEFAULT 0,
     has_computers INTEGER NOT NULL DEFAULT 0,
+    is_available  INTEGER NOT NULL DEFAULT 1,
     UNIQUE (building_id, number)
 );
 CREATE TABLE IF NOT EXISTS bookings (
@@ -59,11 +61,19 @@ ROLES = [(1, "student", "Студент"), (2, "teacher", "Викладач"), (
 BOOKING_STATUSES = [(1, "active", "Активне"), (2, "cancelled", "Скасоване")]
 
 
+# Колонки, додані після першої версії схеми: (таблиця, колонка, визначення).
+MIGRATIONS = [
+    ("users", "is_active", "INTEGER NOT NULL DEFAULT 1"),
+    ("rooms", "is_available", "INTEGER NOT NULL DEFAULT 1"),
+]
+
+
 def connect(path: str) -> sqlite3.Connection:
     conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+    migrate(conn)
     fill_dictionaries(conn)
     return conn
 
@@ -73,4 +83,13 @@ def fill_dictionaries(conn: sqlite3.Connection) -> None:
     conn.executemany("INSERT OR IGNORE INTO roles(id, code, name) VALUES (?,?,?)", ROLES)
     conn.executemany("INSERT OR IGNORE INTO booking_statuses(id, code, name) VALUES (?,?,?)",
                      BOOKING_STATUSES)
+    conn.commit()
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    """Додає нові колонки до бази, створеної попередньою версією застосунку."""
+    for table, column, definition in MIGRATIONS:
+        columns = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in columns:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
     conn.commit()

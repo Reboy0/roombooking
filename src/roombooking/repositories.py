@@ -24,6 +24,12 @@ class UserRepository(ABC):
     @abstractmethod
     def get_by_email(self, email: str) -> Optional[User]: ...
 
+    @abstractmethod
+    def list(self) -> list[User]: ...
+
+    @abstractmethod
+    def update(self, user: User) -> None: ...
+
 
 class RoomRepository(ABC):
     @abstractmethod
@@ -34,6 +40,9 @@ class RoomRepository(ABC):
 
     @abstractmethod
     def list(self) -> list[Room]: ...
+
+    @abstractmethod
+    def update(self, room: Room) -> None: ...
 
     @abstractmethod
     def delete(self, room_id: int) -> None: ...
@@ -55,6 +64,9 @@ class BookingRepository(ABC):
     @abstractmethod
     def list_for_user(self, user_id: int) -> list[Booking]: ...
 
+    @abstractmethod
+    def list_all(self) -> list[Booking]: ...
+
 
 class TokenRepository(ABC):
     @abstractmethod
@@ -65,6 +77,9 @@ class TokenRepository(ABC):
 
     @abstractmethod
     def delete(self, token: str) -> None: ...
+
+    @abstractmethod
+    def delete_for_user(self, user_id: int) -> None: ...
 
 
 # ---------------------------------------------------------------- SQLite
@@ -90,14 +105,15 @@ class SqliteUserRepository(UserRepository):
     def _row(self, r) -> User:
         return User(id=r["id"], email=r["email"], last_name=r["last_name"],
                     first_name=r["first_name"], middle_name=r["middle_name"],
-                    password_hash=r["password_hash"], role=Role(r["role"]))
+                    password_hash=r["password_hash"], role=Role(r["role"]),
+                    is_active=bool(r["is_active"]))
 
     def add(self, user: User) -> User:
         cur = self.conn.execute(
             "INSERT INTO users(email, last_name, first_name, middle_name, password_hash,"
-            f" role_id) VALUES (?,?,?,?,?,{ROLE_ID})",
+            f" role_id, is_active) VALUES (?,?,?,?,?,{ROLE_ID},?)",
             (user.email, user.last_name, user.first_name, user.middle_name,
-             user.password_hash, user.role.value))
+             user.password_hash, user.role.value, int(user.is_active)))
         self.conn.commit()
         user.id = cur.lastrowid
         return user
@@ -110,6 +126,19 @@ class SqliteUserRepository(UserRepository):
         r = self.conn.execute(USER_SELECT + " WHERE u.email=?", (email,)).fetchone()
         return self._row(r) if r else None
 
+    def list(self) -> list[User]:
+        rows = self.conn.execute(
+            USER_SELECT + " ORDER BY u.last_name, u.first_name, u.middle_name").fetchall()
+        return [self._row(r) for r in rows]
+
+    def update(self, user: User) -> None:
+        self.conn.execute(
+            "UPDATE users SET last_name=?, first_name=?, middle_name=?, password_hash=?,"
+            f" role_id={ROLE_ID}, is_active=? WHERE id=?",
+            (user.last_name, user.first_name, user.middle_name, user.password_hash,
+             user.role.value, int(user.is_active), user.id))
+        self.conn.commit()
+
 
 class SqliteRoomRepository(RoomRepository):
     def __init__(self, conn: sqlite3.Connection):
@@ -118,7 +147,8 @@ class SqliteRoomRepository(RoomRepository):
     def _row(self, r) -> Room:
         return Room(id=r["id"], number=r["number"], building=r["building"],
                     capacity=r["capacity"], has_projector=bool(r["has_projector"]),
-                    has_computers=bool(r["has_computers"]))
+                    has_computers=bool(r["has_computers"]),
+                    is_available=bool(r["is_available"]))
 
     def _building_id(self, name: str) -> int:
         """Повертає id корпусу з довідника, додаючи новий корпус за потреби."""
@@ -127,10 +157,10 @@ class SqliteRoomRepository(RoomRepository):
 
     def add(self, room: Room) -> Room:
         cur = self.conn.execute(
-            "INSERT INTO rooms(number, building_id, capacity, has_projector, has_computers)"
-            " VALUES (?,?,?,?,?)",
+            "INSERT INTO rooms(number, building_id, capacity, has_projector, has_computers,"
+            " is_available) VALUES (?,?,?,?,?,?)",
             (room.number, self._building_id(room.building), room.capacity,
-             int(room.has_projector), int(room.has_computers)))
+             int(room.has_projector), int(room.has_computers), int(room.is_available)))
         self.conn.commit()
         room.id = cur.lastrowid
         return room
@@ -142,6 +172,14 @@ class SqliteRoomRepository(RoomRepository):
     def list(self) -> list[Room]:
         rows = self.conn.execute(ROOM_SELECT + " ORDER BY b.name, rm.number").fetchall()
         return [self._row(r) for r in rows]
+
+    def update(self, room: Room) -> None:
+        self.conn.execute(
+            "UPDATE rooms SET number=?, building_id=?, capacity=?, has_projector=?,"
+            " has_computers=?, is_available=? WHERE id=?",
+            (room.number, self._building_id(room.building), room.capacity, int(room.has_projector),
+             int(room.has_computers), int(room.is_available), room.id))
+        self.conn.commit()
 
     def delete(self, room_id: int) -> None:
         self.conn.execute("DELETE FROM rooms WHERE id=?", (room_id,))
@@ -173,8 +211,10 @@ class SqliteBookingRepository(BookingRepository):
         return self._row(r) if r else None
 
     def update(self, booking: Booking) -> None:
-        self.conn.execute(f"UPDATE bookings SET status_id={STATUS_ID}, purpose=? WHERE id=?",
-                          (booking.status.value, booking.purpose, booking.id))
+        self.conn.execute(
+            f"UPDATE bookings SET start=?, end=?, status_id={STATUS_ID}, purpose=? WHERE id=?",
+            (booking.start.isoformat(), booking.end.isoformat(), booking.status.value,
+             booking.purpose, booking.id))
         self.conn.commit()
 
     def list_for_room(self, room_id: int) -> list[Booking]:
@@ -185,6 +225,10 @@ class SqliteBookingRepository(BookingRepository):
     def list_for_user(self, user_id: int) -> list[Booking]:
         rows = self.conn.execute(
             BOOKING_SELECT + " WHERE bk.user_id=? ORDER BY bk.start", (user_id,)).fetchall()
+        return [self._row(r) for r in rows]
+
+    def list_all(self) -> list[Booking]:
+        rows = self.conn.execute(BOOKING_SELECT + " ORDER BY bk.start").fetchall()
         return [self._row(r) for r in rows]
 
 
@@ -202,4 +246,8 @@ class SqliteTokenRepository(TokenRepository):
 
     def delete(self, token: str) -> None:
         self.conn.execute("DELETE FROM tokens WHERE token=?", (token,))
+        self.conn.commit()
+
+    def delete_for_user(self, user_id: int) -> None:
+        self.conn.execute("DELETE FROM tokens WHERE user_id=?", (user_id,))
         self.conn.commit()
